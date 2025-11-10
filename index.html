@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>v10 - Sala de Espera (Import/Export)</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #f0f2f5; margin: 0; padding: 20px; }
+        h1 { text-align: center; }
+        
+        /* Gerenciador de Salas */
+        .sala-manager { background-color: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .sala-manager-row { display: flex; gap: 15px; justify-content: space-between; align-items: flex-end; }
+        .sala-manager .form-group { display: flex; flex-direction: column; flex: 1; }
+        .sala-manager label { font-size: 14px; color: #555; margin-bottom: 5px; }
+        .sala-manager input[type="text"], .sala-manager select { font-size: 1.1em; padding: 8px; border: 1px solid #ccc; border-radius: 5px; }
+        .sala-manager button { padding: 9px 15px; font-size: 1.1em; font-weight: bold; color: white; border: none; border-radius: 5px; cursor: pointer; height: 40px; }
+        
+        /* Botões */
+        #btnCriarSala { background-color: #28a745; }
+        #btnDeletarSala { background-color: #dc3545; }
+        
+        /* --- NOVO V10: Botões de Import/Export --- */
+        .io-buttons { margin-top: 15px; display: flex; gap: 15px; }
+        #btnExportarSala, #btnImportarSala { flex: 1; height: 40px; }
+        #btnExportarSala { background-color: #17a2b8; } /* Azul Ciano */
+        #btnImportarSala { background-color: #ffc107; color: #212529; } /* Amarelo */
+        /* Input de arquivo invisível */
+        #fileInput { display: none; } 
+
+        /* Wrapper da Aplicação */
+        #appWrapper { opacity: 0.3; pointer-events: none; transition: opacity 0.3s; }
+        #appWrapper.ativo { opacity: 1; pointer-events: all; }
+
+        /* Painel de Controle de Caixa */
+        .cash-dashboard { display: flex; justify-content: space-around; background-color: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; align-items: center; }
+        .cash-dashboard div { flex: 1; text-align: center; }
+        .cash-dashboard label { display: block; font-size: 14px; color: #555; margin-bottom: 5px; }
+        .cash-dashboard input[type="text"] { font-size: 1.2em; padding: 8px; border: 1px solid #ccc; border-radius: 5px; width: 80%; }
+        .cash-dashboard h2 { margin: 0; font-size: 1.5em; color: #333; }
+        .cash-dashboard #valorRestanteDisplay { font-size: 2.2em; font-weight: bold; color: #dc3545; }
+
+        .container { display: flex; gap: 20px; }
+        .input-panel { flex: 1; }
+        .input-panel textarea { width: 100%; height: 200px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px; padding: 10px; font-size: 14px; }
+        #generateBtn { width: 100%; margin-top: 10px; padding: 12px; font-size: 16px; font-weight: bold; color: white; border: none; border-radius: 5px; cursor: pointer; background-color: #007bff; }
+        
+        .waiting-room { flex: 2; background-color: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 20px; height: 400px; overflow-y: auto; }
+        .waiting-room h2 { margin-top: 0; text-align: center; }
+        .doll-area { display: flex; flex-wrap: wrap; gap: 20px; }
+
+        /* O Boneco */
+        .doll-container { display: flex; flex-direction: column; align-items: center; padding: 10px; border-radius: 8px; cursor: pointer; transition: transform 0.2s, background-color 0.2s; min-width: 80px; }
+        .doll-container:hover { transform: scale(1.1); background-color: #e9e9e9; }
+        .doll-label { font-size: 12px; font-weight: bold; color: #333; margin-bottom: 5px; text-align: center; white-space: nowrap; }
+        .doll-icon { font-size: 40px; }
+        .doll-container.checked-out { opacity: 0.5; background-color: #f0f0f0; }
+        .doll-container.checked-out:hover { transform: none; background-color: #f0f0f0; }
+
+        /* O Modal (Pop-up) */
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.6); justify-content: center; align-items: center; z-index: 1000; }
+        .modal-content { background: #fff; padding: 30px; border-radius: 8px; min-width: 300px; max-width: 500px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); }
+        .modal-footer { display: flex; justify-content: space-between; margin-top: 25px; border-top: 1px solid #eee; padding-top: 20px; }
+        .modal-footer button { width: auto; padding: 8px 15px; margin-top: 0; }
+        .modal-checkout-btn { background-color: #dc3545; }
+        .modal-checkout-btn:disabled { background-color: #6c757d; cursor: not-allowed; opacity: 0.7; }
+        .modal-close { background-color: #6c757d; }
+        .modal-undo-btn { background-color: #007bff; }
+        .modal-undo-btn:hover { background-color: #0056b3; }
+    </style>
+</head>
+<body>
+
+    <h1>v10 - Sala de Espera (com Import/Export JSON)</h1>
+
+    <div class="sala-manager">
+        <div class="sala-manager-row">
+            <div class="form-group">
+                <label for="selectSala">Carregar Sala Existente:</label>
+                <select id="selectSala">
+                    <option value="">-- Selecione uma sala --</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="inputNovoNomeSala">Criar Nova Sala:</label>
+                <input type="text" id="inputNovoNomeSala" placeholder="Ex: Remessa 123">
+            </div>
+            <button id="btnCriarSala">Criar</button>
+            <button id="btnDeletarSala" title="Deletar a sala ATUALMENTE carregada">Deletar Sala Atual</button>
+        </div>
+        <div class="io-buttons">
+            <button id="btnExportarSala">Exportar Sala Atual (JSON)</button>
+            <button id="btnImportarSala">Importar Sala (JSON)</button>
+            <input type="file" id="fileInput" accept=".json">
+        </div>
+    </div>
+
+    <div id="appWrapper">
+        <div class="cash-dashboard">
+            <div>
+                <label for="valorTotalInput">Valor TOTAL a Receber (R$)</label>
+                <input type="text" id="valorTotalInput" placeholder="Ex: 4179,73">
+            </div>
+            <div>
+                <h2>Valor Restante:</h2>
+                <span id="valorRestanteDisplay">R$ 0,00</span>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="input-panel">
+                <h2>Cole seus dados (CSV ou Google Sheets):</h2>
+                <textarea id="dataInput" placeholder="Pode colar direto do Google Sheets!&#10;Lembre-se de ter uma coluna 'Valor'"></textarea>
+                <button id="generateBtn">Gerar/Atualizar Sala</button>
+            </div>
+
+            <div class="waiting-room">
+                <h2 id="salaTitulo">Sala de Espera</h2>
+                <div id="dollArea" class="doll-area"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="infoModal" class="modal-overlay">
+        <div class="modal-content">
+            <h3 id="modalTitle">Informações do Paciente</h3>
+            <div id="modalBody"></div>
+            <div class="modal-footer" id="modalFooter"></div>
+        </div>
+    </div>
+
+    <script>
+        // --- Chaves de Armazenamento V10 ---
+        const MANAGER_KEY = 'salaManager_v10'; // v10 para evitar conflito
+        const DATA_PREFIX = 'salaData_v10_'; // v10 para evitar conflito
+        
+        let salaAtual = null;
+        let database = [];
+        let headers = [];
+        let totalRestante = 0.0;
+        
+        // --- DOM Manager ---
+        const selectSala = document.getElementById('selectSala');
+        const inputNovoNomeSala = document.getElementById('inputNovoNomeSala');
+        const btnCriarSala = document.getElementById('btnCriarSala');
+        const btnDeletarSala = document.getElementById('btnDeletarSala');
+        const btnExportarSala = document.getElementById('btnExportarSala');
+        const btnImportarSala = document.getElementById('btnImportarSala');
+        const fileInput = document.getElementById('fileInput');
+        const appWrapper = document.getElementById('appWrapper');
+        const salaTitulo = document.getElementById('salaTitulo');
+        
+        // --- DOM App ---
+        let valorTotalInput = document.getElementById('valorTotalInput');
+        let valorRestanteDisplay = document.getElementById('valorRestanteDisplay');
+        const dataInput = document.getElementById('dataInput');
+        const generateBtn = document.getElementById('generateBtn');
+        const dollArea = document.getElementById('dollArea');
+        const modal = document.getElementById('infoModal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalBody = document.getElementById('modalBody');
+        const modalFooter = document.getElementById('modalFooter');
+
+        // --- FUNÇÕES DE LÓGICA PRINCIPAL (V9) ---
+
+        function formatCurrency(value) {
+            return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        }
+
+        function parseCurrency(value) {
+            if (typeof value !== 'string') return parseFloat(value) || 0;
+            let cleanValue = value.replace(/[^0-9,.]/g, "").replace(/\./g, "").replace(",", ".");
+            return parseFloat(cleanValue) || 0;
+        }
+
+        // --- FUNÇÕES DE GERENCIAMENTO V8/V9 ---
+
+        function getListaDeSalas() { return JSON.parse(localStorage.getItem(MANAGER_KEY)) || []; }
+        function saveListaDeSalas(lista) { localStorage.setItem(MANAGER_KEY, JSON.stringify(lista)); }
+
+        function popularDropdownSalas() {
+            const lista = getListaDeSalas();
+            selectSala.innerHTML = '<option value="">-- Selecione uma sala --</option>';
+            lista.forEach(nome => {
+                const option = document.createElement('option');
+                option.value = nome;
+                option.innerText = nome;
+                selectSala.appendChild(option);
+            });
+        }
+
+        function setAppAtivo(ativo) {
+            if (ativo) appWrapper.classList.add('ativo');
+            else appWrapper.classList.remove('ativo');
+        }
+        
+        function limparEstadoApp() {
+            salaAtual = null; database = []; headers = []; totalRestante = 0.0;
+            valorTotalInput.value = ''; dataInput.value = '';
+            valorRestanteDisplay.innerText = formatCurrency(0);
+            dollArea.innerHTML = ''; salaTitulo.innerText = 'Sala de Espera';
+            setAppAtivo(false);
+        }
+
+        // --- EVENTOS DO GERENCIADOR (V8/V9) ---
+
+        btnCriarSala.addEventListener('click', () => {
+            const novoNome = inputNovoNomeSala.value.trim();
+            if (!novoNome) { alert("Por favor, digite um nome para a nova sala."); return; }
+            const lista = getListaDeSalas();
+            if (lista.includes(novoNome)) { alert("Já existe uma sala com esse nome."); return; }
+            lista.push(novoNome); saveListaDeSalas(lista);
+            const option = document.createElement('option');
+            option.value = novoNome; option.innerText = novoNome;
+            selectSala.appendChild(option); selectSala.value = novoNome;
+            selectSala.dispatchEvent(new Event('change'));
+            inputNovoNomeSala.value = '';
+        });
+
+        selectSala.addEventListener('change', () => {
+            const nomeSala = selectSala.value;
+            if (!nomeSala) { limparEstadoApp(); return; }
+            
+            salaAtual = nomeSala;
+            const dataKey = DATA_PREFIX + salaAtual;
+            const savedData = localStorage.getItem(dataKey);
+            limparEstadoApp(); 
+            salaAtual = nomeSala; 
+            salaTitulo.innerText = `Sala: ${salaAtual}`;
+            setAppAtivo(true); 
+            if (savedData) {
+                const data = JSON.parse(savedData);
+                valorTotalInput.value = data.valorTotal || '';
+                totalRestante = data.totalRestante || 0;
+                valorRestanteDisplay.innerText = formatCurrency(totalRestante);
+                dataInput.value = data.csvData || '';
+                database = data.database || [];
+                headers = data.headers || [];
+                dollArea.innerHTML = '';
+                database.forEach((personData, index) => createDollInUI(personData, index));
+            } else {
+                totalRestante = 0.0;
+                valorRestanteDisplay.innerText = formatCurrency(totalRestante);
+            }
+        });
+
+        btnDeletarSala.addEventListener('click', () => {
+            if (!salaAtual) { alert("Nenhuma sala está carregada para deletar."); return; }
+            if (!confirm(`Tem certeza que deseja deletar PERMANENTEMENTE a sala "${salaAtual}"?`)) return;
+            localStorage.removeItem(DATA_PREFIX + salaAtual);
+            let lista = getListaDeSalas();
+            lista = lista.filter(nome => nome !== salaAtual);
+            saveListaDeSalas(lista);
+            popularDropdownSalas();
+            limparEstadoApp();
+        });
+
+        // --- FUNÇÕES DE ARMAZENAMENTO (V9) ---
+        function saveData() {
+            if (!salaAtual) return;
+            const dataKey = DATA_PREFIX + salaAtual;
+            const dataToSave = {
+                valorTotal: valorTotalInput.value,
+                totalRestante: totalRestante,
+                csvData: dataInput.value,
+                database: database,
+                headers: headers
+            };
+            localStorage.setItem(dataKey, JSON.stringify(dataToSave));
+        }
+
+        // --- FUNÇÕES DA APLICAÇÃO (V9) ---
+        
+        valorTotalInput.addEventListener('change', function() {
+            if (!salaAtual) return;
+            let totalInicial = parseCurrency(valorTotalInput.value);
+            let totalDebitado = 0;
+            database.forEach(person => {
+                if (person.checkedOut) {
+                    totalDebitado += (person.valorDaGuiaNumerico || 0);
+                }
+            });
+            totalRestante = totalInicial - totalDebitado;
+            valorRestanteDisplay.innerText = formatCurrency(totalRestante);
+            saveData();
+        });
+
+        generateBtn.addEventListener('click', function() {
+            if (!salaAtual) { alert("Por favor, crie ou carregue uma sala."); return; }
+            
+            dollArea.innerHTML = '';
+            database = [];
+            headers = [];
+            let totalInicial = parseCurrency(valorTotalInput.value);
+            totalRestante = totalInicial;
+            const text = dataInput.value.trim();
+            if (!text) { alert("Por favor, cole algum dado."); return; }
+            
+            const lines = text.split('\n');
+            const headerLine = lines.shift().trim();
+            let separator = headerLine.includes('\t') ? '\t' : ',';
+            headers = headerLine.split(separator).map(h => h.trim());
+            
+            if (!headers.map(h => h.toLowerCase()).includes('valor')) {
+                alert("ERRO: Seus dados não contêm uma coluna chamada 'Valor'.");
+                return;
+            }
+            
+            lines.forEach((line, index) => {
+                if (line.trim() === "") return; 
+                const values = line.split(separator).map(v => v.trim());
+                let rowObject = {};
+                let valorGuia = 0;
+                headers.forEach((header, i) => {
+                    const value = values[i] || '';
+                    rowObject[header] = value;
+                    if (header.toLowerCase() === 'valor') {
+                        valorGuia = parseCurrency(value);
+                    }
+                });
+                rowObject.valorDaGuiaNumerico = valorGuia;
+                rowObject.checkedOut = false;
+                database.push(rowObject);
+                createDollInUI(rowObject, index);
+            });
+            
+            valorRestanteDisplay.innerText = formatCurrency(totalRestante);
+            saveData();
+        });
+
+        function createDollInUI(personData, index) {
+            const dollContainer = document.createElement('div');
+            dollContainer.className = 'doll-container';
+            dollContainer.dataset.index = index; 
+            const dollLabel = document.createElement('span');
+            dollLabel.className = 'doll-label';
+            dollLabel.innerText = headers.length > 0 ? personData[headers[0]] : 'Erro'; 
+            const dollIcon = document.createElement('div');
+            dollIcon.className = 'doll-icon';
+            if (personData.checkedOut) {
+                dollIcon.innerHTML = '🧍';
+                dollContainer.classList.add('checked-out');
+            } else {
+                dollIcon.innerHTML = '👤';
+            }
+            dollContainer.appendChild(dollLabel);
+            dollContainer.appendChild(dollIcon);
+            dollContainer.addEventListener('click', showInfo);
+            dollArea.appendChild(dollContainer);
+        }
+
+        function showInfo(event) {
+            const container = event.currentTarget; 
+            const index = container.dataset.index; 
+            const personData = database[index]; 
+            const isCheckedOut = personData.checkedOut;
+            modalTitle.innerText = "Detalhes: " + (personData[headers[0]] || 'Informação');
+            modalBody.innerHTML = ''; 
+            modalFooter.innerHTML = '';
+            
+            headers.forEach(header => {
+                const infoLine = document.createElement('p');
+                let valorFormatado = personData[header];
+                if (header.toLowerCase() === 'valor') {
+                    valorFormatado = formatCurrency(personData.valorDaGuiaNumerico);
+                }
+                infoLine.innerHTML = `<strong>${header}:</strong> ${valorFormatado}`;
+                modalBody.appendChild(infoLine);
+            });
+
+            if (isCheckedOut) {
+                const undoBtn = document.createElement('button');
+                undoBtn.className = 'modal-undo-btn'; 
+                undoBtn.innerText = 'Cancelar Check-out (Estornar)';
+                undoBtn.addEventListener('click', () => handleUndoCheckOut(index));
+                modalFooter.appendChild(undoBtn);
+            } else {
+                const checkOutBtn = document.createElement('button');
+                checkOutBtn.className = 'modal-checkout-btn';
+                checkOutBtn.innerText = 'Dar Check-out (PG)';
+                checkOutBtn.addEventListener('click', () => handleCheckOut(index));
+                modalFooter.appendChild(checkOutBtn);
+            }
+            
+            const closeBtn = document.createElement('button');
+            closeBtn.className = 'modal-close';
+            closeBtn.innerText = 'Fechar';
+            closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
+            modalFooter.appendChild(closeBtn);
+            
+            modal.style.display = 'flex';
+        }
+        
+        function handleCheckOut(indexToUpdate) {
+            const personData = database[indexToUpdate];
+            if (personData.checkedOut) { modal.style.display = 'none'; return; }
+            personData.checkedOut = true;
+            const valorADebitar = personData.valorDaGuiaNumerico || 0;
+            totalRestante -= valorADebitar;
+            valorRestanteDisplay.innerText = formatCurrency(totalRestante);
+            const dollContainer = document.querySelector(`.doll-container[data-index='${indexToUpdate}']`);
+            if (dollContainer) {
+                const dollIcon = dollContainer.querySelector('.doll-icon');
+                if (dollIcon) { dollIcon.innerHTML = '🧍'; }
+                dollContainer.classList.add('checked-out');
+            }
+            modal.style.display = 'none'; 
+            saveData();
+        }
+
+        function handleUndoCheckOut(indexToUpdate) {
+            const personData = database[indexToUpdate];
+            if (!personData.checkedOut) { modal.style.display = 'none'; return; }
+            personData.checkedOut = false;
+            const valorAEstornar = personData.valorDaGuiaNumerico || 0;
+            totalRestante += valorAEstornar;
+            valorRestanteDisplay.innerText = formatCurrency(totalRestante);
+            const dollContainer = document.querySelector(`.doll-container[data-index='${indexToUpdate}']`);
+            if (dollContainer) {
+                const dollIcon = dollContainer.querySelector('.doll-icon');
+                if (dollIcon) { dollIcon.innerHTML = '👤'; }
+                dollContainer.classList.remove('checked-out');
+            }
+            modal.style.display = 'none'; 
+            saveData();
+        }
+
+        modal.addEventListener('click', (event) => {
+            if (event.target === modal) modal.style.display = 'none';
+        });
+
+        // --- NOVO V10: Funções e Eventos de Import/Export ---
+
+        // EXPORTAR
+        btnExportarSala.addEventListener('click', () => {
+            if (!salaAtual) {
+                alert("Por favor, carregue uma sala para poder exportá-la.");
+                return;
+            }
+
+            // Pega os dados salvos no localStorage
+            const dataKey = DATA_PREFIX + salaAtual;
+            const savedData = localStorage.getItem(dataKey);
+            
+            if (!savedData) {
+                alert("Não há dados salvos para esta sala.");
+                return;
+            }
+
+            // Prepara o JSON para download
+            const data = JSON.parse(savedData);
+            // Adiciona o nome da sala ao JSON
+            const exportData = {
+                nomeSala: salaAtual,
+                dados: data
+            };
+            
+            const jsonString = JSON.stringify(exportData, null, 2); // 'null, 2' formata o JSON
+            const blob = new Blob([jsonString], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            
+            // Cria um link de download
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `sala_${salaAtual.replace(/\s+/g, '_')}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        });
+
+        // IMPORTAR (Passo 1: Clicar no botão)
+        btnImportarSala.addEventListener('click', () => {
+            // Clica no input de arquivo escondido
+            fileInput.click();
+        });
+
+        // IMPORTAR (Passo 2: Arquivo selecionado)
+        fileInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const json = JSON.parse(e.target.result);
+                    
+                    // Validação básica do JSON
+                    if (!json.nomeSala || !json.dados) {
+                        throw new Error("Formato de arquivo JSON inválido.");
+                    }
+                    
+                    const nomeSala = json.nomeSala;
+                    const dados = json.dados;
+                    const dataKey = DATA_PREFIX + nomeSala;
+                    
+                    // Salva os dados no localStorage
+                    localStorage.setItem(dataKey, JSON.stringify(dados));
+                    
+                    // Atualiza a lista de salas
+                    let lista = getListaDeSalas();
+                    if (!lista.includes(nomeSala)) {
+                        lista.push(nomeSala);
+                        saveListaDeSalas(lista);
+                    }
+                    
+                    // Atualiza o dropdown
+                    popularDropdownSalas();
+                    selectSala.value = nomeSala; // Seleciona a sala importada
+                    
+                    // Carrega a sala importada
+                    selectSala.dispatchEvent(new Event('change'));
+                    
+                    alert(`Sala "${nomeSala}" importada com sucesso!`);
+
+                } catch (error) {
+                    alert("Erro ao importar o arquivo: " + error.message);
+                } finally {
+                    // Limpa o input de arquivo para permitir importar o mesmo arquivo de novo
+                    fileInput.value = '';
+                }
+            };
+            reader.readAsText(file);
+        });
+
+
+        // --- INICIALIZAÇÃO DO APP ---
+        document.addEventListener('DOMContentLoaded', () => {
+            popularDropdownSalas();
+            limparEstadoApp();
+        });
+
+    </script>
+
+</body>
+</html>
